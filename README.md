@@ -26,6 +26,19 @@ npm run build     # emits dist/; CLI at dist/cli.js
 
 Node 20+ required.
 
+## Guided setup
+
+If you use a coding agent (Claude Code, Cline, ...), the `tv-setup` skill in
+`.claude/skills/tv-setup/` walks you through discovery, config, pairing, and
+verification, including troubleshooting for the common failure modes (TV
+asleep/off-network, pairing popup not appearing, deny cooldowns). Helper
+scripts also work standalone:
+
+```sh
+node scripts/discover-tvs.mjs        # find Samsung TVs on the local network
+node scripts/make-test-image.mjs     # generate a 3840x2160 test pattern
+```
+
 ## Configure
 
 Point it at your TVs (find each IP under TV Settings → General → Network →
