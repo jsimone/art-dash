@@ -43,8 +43,7 @@ export interface BuiltArtRequest {
   requestId: string
 }
 
-export function buildArtRequest(request: string, extra: Record<string, unknown> = {}): BuiltArtRequest {
-  const requestId = randomUUID()
+export function buildArtRequest(request: string, extra: Record<string, unknown> = {}, requestId: string = randomUUID()): BuiltArtRequest {
   const data: Record<string, unknown> = {
     request,
     request_id: requestId,
@@ -78,18 +77,26 @@ export interface SendImageOptions {
  */
 export function buildSendImage(opts: SendImageOptions): BuiltArtRequest {
   const connectionId = Math.floor(Math.random() * 4 * 1024 * 1024 * 1024)
-  return buildArtRequest('send_image', {
-    file_type: opts.fileType,
-    file_size: opts.fileSize,
-    image_date: formatImageDate(opts.date ?? new Date()),
-    matte_id: opts.matte ?? 'none',
-    portrait_matte_id: opts.portraitMatte ?? 'none',
-    conn_info: JSON.stringify({
-      d2d_mode: 'socket',
-      connection_id: connectionId,
-      id: randomUUID(),
-    }),
-  })
+  // The TV only correlates the data-socket upload back to this request (and
+  // emits image_added) when conn_info.id equals the request_id. conn_info is
+  // a nested object, not a JSON string, matching the reference implementations.
+  const requestId = randomUUID()
+  return buildArtRequest(
+    'send_image',
+    {
+      file_type: opts.fileType,
+      file_size: opts.fileSize,
+      image_date: formatImageDate(opts.date ?? new Date()),
+      matte_id: opts.matte ?? 'none',
+      portrait_matte_id: opts.portraitMatte ?? 'none',
+      conn_info: {
+        d2d_mode: 'socket',
+        connection_id: connectionId,
+        id: requestId,
+      },
+    },
+    requestId,
+  )
 }
 
 export function buildSelectImage(variant: ApiVariant, contentId: string, opts: { show?: boolean; category?: string } = {}): BuiltArtRequest {

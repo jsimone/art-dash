@@ -29,16 +29,18 @@ describe('buildArtRequest', () => {
 
 describe('buildSendImage', () => {
   it('includes file metadata and socket conn_info', () => {
-    const { envelope } = buildSendImage({ fileType: 'png', fileSize: 1234 })
+    const { envelope, requestId } = buildSendImage({ fileType: 'png', fileSize: 1234 })
     const data = JSON.parse(envelope.params.data)
     expect(data.request).toBe('send_image')
     expect(data.file_type).toBe('png')
     expect(data.file_size).toBe(1234)
     expect(data.matte_id).toBe('none')
     expect(data.portrait_matte_id).toBe('none')
-    const connInfo = JSON.parse(data.conn_info)
+    const connInfo = data.conn_info
     expect(connInfo.d2d_mode).toBe('socket')
     expect(typeof connInfo.connection_id).toBe('number')
+    // The TV only emits image_added when conn_info.id matches request_id.
+    expect(connInfo.id).toBe(requestId)
   })
 
   it('formats image_date as YYYY:MM:DD HH:MM:SS', () => {
