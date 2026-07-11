@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { ConfigError } from '../src/errors.js'
 import type { Config } from '../src/config.js'
 import { serveHttp } from '../src/mcp/server.js'
 import { DashboardService } from '../src/service/dashboard.js'
+import type { ServiceProvider } from '../src/service/registry.js'
 import { StateStore } from '../src/state.js'
 import { MockFrameTV } from './mock-tv.js'
 
@@ -23,13 +25,24 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'artdash-mcp-'))
   tv = new MockFrameTV()
   await tv.start()
-  const config: Config = { tvIp: '127.0.0.1', stateFile: join(dir, 'state.json'), appName: 'test', timeoutMs: 3000 }
+  const config: Config = { tvName: 'kitchen', tvIp: '127.0.0.1', stateFile: join(dir, 'state.json'), appName: 'test', timeoutMs: 3000 }
   service = new DashboardService(config, new StateStore(config.stateFile), {
     artUrlOverride: tv.artUrl,
     remoteUrlOverride: tv.remoteUrl,
     uploadSpacingMs: 0,
   })
-  httpServer = await serveHttp(() => service, { port: 0 })
+  const provider: ServiceProvider = {
+    resolveName: (name?: string) => {
+      if (name !== undefined && name !== 'kitchen') throw new ConfigError(`Unknown TV "${name}". Configured TVs: kitchen`)
+      return 'kitchen'
+    },
+    get: (name?: string) => {
+      if (name !== undefined && name !== 'kitchen') throw new ConfigError(`Unknown TV "${name}". Configured TVs: kitchen`)
+      return service
+    },
+    list: () => [{ name: 'kitchen', ip: '127.0.0.1', isDefault: true, paired: service.state.get().token !== undefined }],
+  }
+  httpServer = await serveHttp(provider, { port: 0 })
   const port = (httpServer.address() as AddressInfo).port
   client = new Client({ name: 'test-client', version: '0.0.0' })
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)))
@@ -53,11 +66,34 @@ describe('MCP server over streamable HTTP', () => {
       'delete_art',
       'get_status',
       'list_art',
+      'list_tvs',
       'push_dashboard',
       'set_active_art',
       'upload_image',
       'wake_tv',
     ])
+  })
+
+  it('list_tvs reports configured TVs with the default marked', async () => {
+    const result = await client.callTool({ name: 'list_tvs', arguments: {} })
+    expect(result.isError).toBeFalsy()
+    expect(result.structuredContent).toMatchObject({
+      count: 1,
+      tvs: [{ name: 'kitchen', ip: '127.0.0.1', isDefault: true }],
+    })
+  })
+
+  it('tools accept a tv parameter naming a configured TV', async () => {
+    const result = await client.callTool({ name: 'get_status', arguments: { tv: 'kitchen' } })
+    expect(result.isError).toBeFalsy()
+    expect(result.structuredContent).toMatchObject({ reachable: false })
+  })
+
+  it('tools reject an unknown tv with a structured CONFIG error', async () => {
+    const result = await client.callTool({ name: 'get_status', arguments: { tv: 'garage' } })
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toMatchObject({ code: 'CONFIG' })
+    expect((result.structuredContent as { message: string }).message).toContain('garage')
   })
 
   it('push_dashboard uploads, displays, and cleans up via tool calls', async () => {

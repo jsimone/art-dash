@@ -18,6 +18,7 @@ function makeService(tvOpts: MockFrameTVOptions = {}): Promise<DashboardService>
     tv = new MockFrameTV(tvOpts)
     await tv.start()
     const config: Config = {
+      tvName: 'test',
       tvIp: '127.0.0.1',
       stateFile: join(dir, 'state.json'),
       appName: 'test',

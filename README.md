@@ -28,23 +28,38 @@ Node 20+ required.
 
 ## Configure
 
-Point it at your TV (find the IP under TV Settings → General → Network → Network
-Status; the MAC is on the same screen and only needed for Wake-on-LAN):
+Point it at your TVs (find each IP under TV Settings → General → Network →
+Network Status; the MAC is on the same screen and only needed for Wake-on-LAN).
+Create `~/.art-dash/config.json` with one entry per TV:
+
+```json
+{
+  "defaultTv": "kitchen",
+  "tvs": {
+    "kitchen":    { "ip": "192.168.1.50", "mac": "AA:BB:CC:DD:EE:01" },
+    "livingroom": { "ip": "192.168.1.51", "mac": "AA:BB:CC:DD:EE:02" }
+  }
+}
+```
+
+Per-TV fields: `ip` (required), `mac` (enables `wake_tv`), `appName`,
+`stateFile`. Each TV pairs and tracks its images independently (state defaults
+to `~/.art-dash/state.<name>.json`). Commands and tools target `defaultTv`
+unless a TV is named via `--tv <name>` (CLI) or the `tv` parameter (MCP).
+
+For a single TV, the flat legacy form still works — it behaves as one TV named
+`default` with state in `~/.art-dash/state.json`:
 
 ```sh
 export ARTDASH_TV_IP=192.168.1.50
 export ARTDASH_TV_MAC=AA:BB:CC:DD:EE:FF   # optional, enables wake_tv
 ```
 
-or create `~/.art-dash/config.json`:
+or `{ "tvIp": "192.168.1.50", "tvMac": "AA:BB:CC:DD:EE:FF" }` in the config file.
 
-```json
-{ "tvIp": "192.168.1.50", "tvMac": "AA:BB:CC:DD:EE:FF" }
-```
-
-Other knobs: `ARTDASH_STATE_FILE` (default `~/.art-dash/state.json`),
-`ARTDASH_APP_NAME` (name shown on the TV's permission prompt),
-`ARTDASH_TIMEOUT_MS`, `ARTDASH_CONFIG`. CLI flags `--ip/--mac/--config` override.
+Other knobs: `ARTDASH_STATE_FILE`, `ARTDASH_APP_NAME` (name shown on the TV's
+permission prompt), `ARTDASH_TIMEOUT_MS`, `ARTDASH_CONFIG`. CLI flags
+`--ip/--mac/--config` override; with multiple TVs they apply to the selected TV.
 
 ## Pair once
 
@@ -52,16 +67,19 @@ The first connection triggers a permission prompt on the TV:
 
 ```sh
 node dist/cli.js pair    # or: npm run dev -- pair
+node dist/cli.js pair --tv livingroom   # pair a specific TV
 ```
 
 Approve **Allow** on the TV within 60 seconds. The token is saved to the state
-file and reused from then on.
+file and reused from then on. With multiple TVs, pair each one once.
 
 ## CLI
 
 ```sh
+art-dash tvs                        # list configured TVs; * default
 art-dash status                     # reachability, model, art mode, tracked images
 art-dash push dashboard.png         # upload → display → delete previous push
+art-dash push dash.png --tv livingroom   # any command takes --tv <name>
 art-dash push dashboard.png --keep 2 --matte none
 art-dash upload image.png           # upload without displaying
 art-dash list                       # tracked=true marks images art-dash uploaded
@@ -103,8 +121,13 @@ only on a network you trust, since the server controls your TV.
 
 ### Tools
 
+Every TV-facing tool takes an optional `tv` parameter naming a configured TV
+(see `list_tvs`); omitted, it targets the default TV. Operations on different
+TVs run in parallel; per TV they are serialized.
+
 | Tool | What it does |
 |---|---|
+| `list_tvs` | List configured TVs: name, IP, pairing state, which is default. |
 | `push_dashboard` | **The 5-minute-loop tool.** Upload `image_path`, display it, delete previously pushed dashboard images (keeps `keep`, default 1). Returns `content_id`, `deleted`, `warnings`. |
 | `upload_image` | Upload without displaying (still tracked for cleanup). |
 | `set_active_art` | Display a given `content_id`. |

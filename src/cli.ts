@@ -3,15 +3,17 @@ import { loadConfig, type ConfigOverrides } from './config.js'
 import { ArtDashError, toArtDashError } from './errors.js'
 import { serveHttp, serveStdio } from './mcp/server.js'
 import { DashboardService } from './service/dashboard.js'
+import { ServiceRegistry } from './service/registry.js'
 import { StateStore } from './state.js'
 
-const USAGE = `art-dash — push dashboard images to a Samsung Frame TV's art mode
+const USAGE = `art-dash — push dashboard images to Samsung Frame TVs' art mode
 
-Usage: art-dash [--ip <tv-ip>] [--mac <tv-mac>] [--config <file>] <command>
+Usage: art-dash [--tv <name>] [--ip <tv-ip>] [--mac <tv-mac>] [--config <file>] <command>
 
 Commands:
   pair                      First-time pairing; approve the prompt on the TV
   status                    TV reachability, art mode state, tracked images
+  tvs                       List configured TVs and which is the default
   push <image> [--matte m] [--keep n]
                             Upload image, display it, clean up older pushes
   upload <image> [--matte m]
@@ -25,8 +27,10 @@ Commands:
   mcp [--http] [--port n] [--bind addr]
                             Run the MCP server (stdio by default)
 
-Configuration: flags > env (ARTDASH_TV_IP, ARTDASH_TV_MAC, ARTDASH_STATE_FILE,
-ARTDASH_APP_NAME, ARTDASH_TIMEOUT_MS, ARTDASH_CONFIG) > ~/.art-dash/config.json
+With multiple TVs configured, --tv <name> picks the target (default: the
+config's defaultTv). Configuration: flags > env (ARTDASH_TV_IP, ARTDASH_TV_MAC,
+ARTDASH_STATE_FILE, ARTDASH_APP_NAME, ARTDASH_TIMEOUT_MS, ARTDASH_CONFIG)
+> ~/.art-dash/config.json
 `
 
 interface ParsedArgs {
@@ -38,7 +42,7 @@ interface ParsedArgs {
 function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = []
   const flags = new Map<string, string | true>()
-  const valueFlags = new Set(['ip', 'mac', 'config', 'matte', 'keep', 'port', 'bind', 'timeout'])
+  const valueFlags = new Set(['tv', 'ip', 'mac', 'config', 'matte', 'keep', 'port', 'bind', 'timeout'])
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     if (arg.startsWith('--')) {
@@ -58,15 +62,21 @@ function parseArgs(argv: string[]): ParsedArgs {
   return { command, positional: rest, flags }
 }
 
-function buildService(args: ParsedArgs): DashboardService {
+function configOverrides(args: ParsedArgs): ConfigOverrides {
   const overrides: ConfigOverrides = {}
+  const tv = args.flags.get('tv')
   const ip = args.flags.get('ip')
   const mac = args.flags.get('mac')
   const configFile = args.flags.get('config')
+  if (typeof tv === 'string') overrides.tv = tv
   if (typeof ip === 'string') overrides.tvIp = ip
   if (typeof mac === 'string') overrides.tvMac = mac
   if (typeof configFile === 'string') overrides.configFile = configFile
-  const config = loadConfig(overrides)
+  return overrides
+}
+
+function buildService(args: ParsedArgs): DashboardService {
+  const config = loadConfig(configOverrides(args))
   const state = new StateStore(config.stateFile)
   for (const warning of state.warnings) console.error(`warning: ${warning}`)
   return new DashboardService(config, state)
@@ -85,26 +95,31 @@ async function main(): Promise<void> {
   }
 
   if (args.command === 'mcp') {
-    // Build the service lazily so the MCP server starts even if the TV is off
-    // or config is incomplete; tool calls surface config errors as results.
-    let service: DashboardService | undefined
-    const getService = (): DashboardService => (service ??= buildService(args))
+    // The registry resolves config and builds services lazily per TV, so the
+    // MCP server starts even if TVs are off or config is incomplete; tool
+    // calls surface config errors as results.
+    const registry = new ServiceRegistry(configOverrides(args))
     if (args.flags.has('http')) {
       const port = Number(args.flags.get('port') ?? 8787)
       const bind = args.flags.get('bind')
-      await serveHttp(getService, { port, host: typeof bind === 'string' ? bind : undefined })
+      await serveHttp(registry, { port, host: typeof bind === 'string' ? bind : undefined })
       console.error(`art-dash MCP server listening on http://${typeof bind === 'string' ? bind : '127.0.0.1'}:${port}/mcp`)
     } else {
-      await serveStdio(getService)
+      await serveStdio(registry)
     }
     return // keep process alive; transports hold the event loop
+  }
+
+  if (args.command === 'tvs') {
+    print(new ServiceRegistry(configOverrides(args)).list())
+    return
   }
 
   const service = buildService(args)
   try {
     switch (args.command) {
       case 'pair': {
-        console.error('Connecting… approve the permission prompt on the TV (waiting up to 60s)')
+        console.error(`Connecting to TV "${service.config.tvName}"… approve the permission prompt on the TV (waiting up to 60s)`)
         print(await service.pair())
         break
       }
