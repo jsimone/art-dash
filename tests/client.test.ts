@@ -100,6 +100,37 @@ describe('FrameTVClient', () => {
   })
 })
 
+describe('FrameTVClient upload error routing', () => {
+  it('surfaces a send_image error reply as TVProtocolError, not a timeout', async () => {
+    // The TV answers send_image with an error echoing the request_id while the
+    // image_added waiter is parked. The error must reach the request.
+    tv = new MockFrameTV({ failRequests: new Set(['send_image']) })
+    await tv.start()
+    client = clientFor(tv)
+    await expect(client.uploadImage(PNG)).rejects.toThrow(TVProtocolError)
+  })
+
+  it('surfaces a bare error reply (no request_id, legacy firmware) as TVProtocolError', async () => {
+    tv = new MockFrameTV({ bareErrorRequests: new Set(['send_image']) })
+    await tv.start()
+    client = clientFor(tv)
+    await expect(client.uploadImage(PNG)).rejects.toThrow(TVProtocolError)
+  })
+
+  it('a failed upload does not poison the next upload', async () => {
+    // Upload 1 fails before image_added; its waiter must be cancelled, not
+    // left behind to steal upload 2's image_added.
+    tv = new MockFrameTV({ failRequests: new Set(['send_image']) })
+    await tv.start()
+    client = clientFor(tv)
+    await expect(client.uploadImage(PNG)).rejects.toThrow(TVProtocolError)
+
+    tv.opts.failRequests = new Set()
+    await expect(client.uploadImage(PNG)).resolves.toBe('MY_F0001')
+    expect(tv.uploads).toHaveLength(1)
+  })
+})
+
 describe('FrameTVClient error paths', () => {
   it('surfaces TV error events as TVProtocolError', async () => {
     tv = new MockFrameTV({ failRequests: new Set(['get_content_list']) })

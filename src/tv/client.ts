@@ -187,31 +187,39 @@ export class FrameTVClient {
         date: opts.date,
       })
       // Listen for image_added before the upload so the event can't be missed.
-      const added = this.art.waitForEvent('image_added', 40_000)
+      const cancelAdded = new AbortController()
+      const added = this.art.waitForEvent('image_added', 40_000, { signal: cancelAdded.signal })
       added.catch(() => undefined) // avoid unhandled rejection if we fail earlier
-      const ready = await this.art.request(built, { timeoutMs: 30_000, matchEvents: ['ready_to_use'] })
+      try {
+        const ready = await this.art.request(built, { timeoutMs: 30_000, matchEvents: ['ready_to_use'] })
 
-      const connInfo = parseUploadConnInfo(ready)
-      if (!connInfo) {
-        throw new TVUploadError(`TV's ${String(ready.event)} reply did not include usable conn_info`)
-      }
-      await uploadImageData(
-        connInfo,
-        {
-          fileName: `dashboard.${fileType}`,
-          fileType,
-          fileLength: data.length,
-          secKey: connInfo.key,
-        },
-        data,
-      )
+        const connInfo = parseUploadConnInfo(ready)
+        if (!connInfo) {
+          throw new TVUploadError(`TV's ${String(ready.event)} reply did not include usable conn_info`)
+        }
+        await uploadImageData(
+          connInfo,
+          {
+            fileName: `dashboard.${fileType}`,
+            fileType,
+            fileLength: data.length,
+            secKey: connInfo.key,
+          },
+          data,
+        )
 
-      const addedMsg = await added
-      const contentId = addedMsg['content_id']
-      if (typeof contentId !== 'string') {
-        throw new TVUploadError('TV reported image_added without a content_id')
+        const addedMsg = await added
+        const contentId = addedMsg['content_id']
+        if (typeof contentId !== 'string') {
+          throw new TVUploadError('TV reported image_added without a content_id')
+        }
+        return contentId
+      } finally {
+        // A failed upload must not leave its image_added waiter behind: it
+        // would keep matching image_added (and error) events until its 40s
+        // timeout, stealing them from the next upload and failing that one too.
+        cancelAdded.abort()
       }
-      return contentId
     })
   }
 

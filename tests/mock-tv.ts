@@ -24,6 +24,8 @@ export interface MockFrameTVOptions {
   apiVersion?: string
   /** Requests that should get an error reply, by request name. */
   failRequests?: Set<string>
+  /** Like failRequests, but the error omits request_id (legacy firmware behavior). */
+  bareErrorRequests?: Set<string>
   /** Suppress replies entirely for these request names (to test timeouts). */
   silentRequests?: Set<string>
 }
@@ -95,6 +97,10 @@ export class MockFrameTV {
     if (this.opts.silentRequests?.has(data.request)) return
     if (this.opts.failRequests?.has(data.request)) {
       this.reply(ws, { event: 'error', request_id: data.request_id, error_code: 'mock_failure' })
+      return
+    }
+    if (this.opts.bareErrorRequests?.has(data.request)) {
+      this.reply(ws, { event: 'error', error_code: 'mock_failure' })
       return
     }
 
